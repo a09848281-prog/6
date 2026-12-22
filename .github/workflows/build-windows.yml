@@ -34,41 +34,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $parts = @(
-            "source/archive.part-00",
-            "source/archive.part-01",
-            "source/archive.part-02",
-            "source/archive.part-03",
-            "source/archive.part-03-tail",
-            "source/archive.part-04",
-            "source/archive.part-05",
-            "source/archive.part-06-a",
-            "source/archive.part-06-a-tail",
-            "source/archive.part-06-b",
-            "source/archive.part-06-c",
-            "source/archive.part-07",
-            "source/archive.part-08",
-            "source/archive.part-08-tail",
-            "source/archive.part-09-a",
-            "source/archive.part-09-b",
-            "source/archive.part-09-c",
-            "source/archive.part-09-d",
-            "source/archive.part-10-a",
-            "source/archive.part-10-b",
-            "source/archive.part-10-c",
-            "source/archive.part-10-d"
-          )
-          foreach ($part in $parts) {
-            if (-not (Test-Path $part)) { throw "ソース分割ファイルがありません: $part" }
+          $zipPath = "source/NOVA_AI_RESTORATION_1.0.0_SOURCE.zip"
+          if (-not (Test-Path $zipPath)) {
+            throw "ソースアーカイブがありません: $zipPath"
           }
-          $encoded = (($parts | ForEach-Object { Get-Content -Raw $_ }) -join "") -replace "\s", ""
-          $bytes = [Convert]::FromBase64String($encoded)
-          $zipPath = Join-Path $env:RUNNER_TEMP "NOVA_AI_RESTORATION_SOURCE.zip"
-          [System.IO.File]::WriteAllBytes($zipPath, $bytes)
           $expected = "9f093f27b4d9938c5be394eac373c899848fa5608fa0913c56e63ece7e8f65d4"
           $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
           if ($actual -ne $expected) {
-            throw "ソースZIPのSHA-256が一致しません。分割ファイルの欠落または順序不正です: $actual"
+            throw "ソースZIPのSHA-256が一致しません: $actual"
           }
           Expand-Archive -LiteralPath $zipPath -DestinationPath $env:GITHUB_WORKSPACE -Force
           if (-not (Test-Path "NOVA_AI_RESTORATION/scripts/build_windows.ps1")) {
