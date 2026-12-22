@@ -214,7 +214,7 @@ def ensure_models(download: bool = False) -> dict[str, bool]:
         onnx_dir = MODEL_ROOT / "DeepFilterNet3_onnx"
         if not _check_audio_onnx():
             print("[MODEL] DeepFilterNet3 ONNXグラフを取得しています…")
-            with tempfile.TemporaryDirectory(prefix="nova_df_onnx_") as temp_dir:
+            with tempfile.TemporaryDirectory(prefix="nova_df_onnx_", dir=MODEL_ROOT) as temp_dir:
                 temp = Path(temp_dir)
                 archive = temp / "DeepFilterNet3_onnx.tar.gz"
                 _download(AUDIO_ONNX_ARCHIVE_URL, archive, AUDIO_ONNX_ARCHIVE_SHA256)
@@ -240,7 +240,7 @@ def ensure_models(download: bool = False) -> dict[str, bool]:
         checkpoint_dir = MODEL_ROOT / "DeepFilterNet3"
         if not _check_audio_checkpoint():
             print("[MODEL] DeepFilterNet3 checkpointを取得しています…")
-            with tempfile.TemporaryDirectory(prefix="nova_df_ckpt_") as temp_dir:
+            with tempfile.TemporaryDirectory(prefix="nova_df_ckpt_", dir=MODEL_ROOT) as temp_dir:
                 temp = Path(temp_dir)
                 archive = temp / "DeepFilterNet3.zip"
                 _download(AUDIO_CHECKPOINT_ARCHIVE_URL, archive, AUDIO_CHECKPOINT_ARCHIVE_SHA256)
