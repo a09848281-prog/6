@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "source/NOVA_AI_RESTORATION_1.0.0_SOURCE.zip"
+      - "source/archive.part-*"
       - ".github/workflows/build-windows.yml"
   workflow_dispatch:
 
