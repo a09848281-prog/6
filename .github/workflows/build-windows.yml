@@ -89,7 +89,7 @@ jobs:
             $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
             if (-not $sevenZip) { $sevenZip = "C:\\Program Files\\7-Zip\\7z.exe" }
             if (Test-Path -LiteralPath $sevenZip) {
-              $recovered = Join-Path $env:RUNNER_TEMP "NOVA_RECOVERED"
+              $recovered = Join-Path $env:GITHUB_WORKSPACE "recovered"
               New-Item -ItemType Directory -Force $recovered | Out-Null
               Write-Host "Trying local-header recovery with 7-Zip: $sevenZip"
               & $sevenZip x $zipPath "-o$recovered" -y -bb1
@@ -104,6 +104,15 @@ jobs:
           if (-not (Test-Path "NOVA_AI_RESTORATION/scripts/build_windows.ps1")) {
             throw "ビルドスクリプトが見つかりません。ZIP構造を確認してください。"
           }
+      - name: Upload diagnostic source recovery
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA_partial_source_recovery
+          path: |
+            recovered/**
+            ${{ runner.temp }}/NOVA_AI_RESTORATION_1.0.0_SOURCE.zip
+          if-no-files-found: warn
 
       - name: Install Inno Setup 6
         shell: pwsh
