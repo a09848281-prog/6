@@ -65,7 +65,8 @@ jobs:
           }
           $encoded = [System.Text.StringBuilder]::new()
           foreach ($part in $parts) {
-            [void]$encoded.Append([System.IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE $part)).Trim())
+            $chunk = [System.IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE $part)) -replace '\s', ''
+            [void]$encoded.Append($chunk)
           }
           $bytes = [Convert]::FromBase64String($encoded.ToString())
           $zipPath = Join-Path $env:RUNNER_TEMP "NOVA_AI_RESTORATION_1.0.0_SOURCE.zip"
