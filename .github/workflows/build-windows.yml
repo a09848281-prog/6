@@ -4,9 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "source/**"
+      - "source/UPLOAD_COMPLETE"
       - ".github/workflows/build-windows.yml"
-      - "README.md"
   workflow_dispatch:
 
 permissions:
