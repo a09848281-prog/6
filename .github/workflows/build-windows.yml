@@ -1,0 +1,114 @@
+name: NOVA Windows EXE Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "source/**"
+      - ".github/workflows/build-windows.yml"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nova-windows-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Windows x64 EXE and installer
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+
+      - name: Verify and extract source archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $encodedPath = "source/NOVA_AI_RESTORATION_1.0.0_SOURCE.zip.b64"
+          if (-not (Test-Path $encodedPath)) {
+            throw "ソースアーカイブがありません: $encodedPath"
+          }
+          $encoded = (Get-Content -Raw $encodedPath) -replace "\s", ""
+          $bytes = [Convert]::FromBase64String($encoded)
+          $zipPath = Join-Path $env:RUNNER_TEMP "NOVA_AI_RESTORATION_SOURCE.zip"
+          [System.IO.File]::WriteAllBytes($zipPath, $bytes)
+          $expected = "9f093f27b4d9938c5be394eac373c899848fa5608fa0913c56e63ece7e8f65d4"
+          $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw "ソースZIPのSHA-256が一致しません: $actual"
+          }
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $env:GITHUB_WORKSPACE -Force
+          if (-not (Test-Path "NOVA_AI_RESTORATION/scripts/build_windows.ps1")) {
+            throw "ビルドスクリプトが見つかりません。ZIP構造を確認してください。"
+          }
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setupのインストールに失敗しました。" }
+
+      - name: Install models, run tests, and build EXE
+        shell: pwsh
+        run: |
+          Set-Location "$env:GITHUB_WORKSPACE/NOVA_AI_RESTORATION"
+          .\scripts\build_windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Windowsビルドに失敗しました。" }
+
+      - name: Package portable build
+        shell: pwsh
+        run: |
+          Set-Location "$env:GITHUB_WORKSPACE/NOVA_AI_RESTORATION"
+          if (-not (Test-Path "dist/NOVA_AI_RESTORATION/NOVA_AI_RESTORATION.exe")) {
+            throw "EXEが生成されていません。"
+          }
+          New-Item -ItemType Directory -Force "dist_installer" | Out-Null
+          Compress-Archive -Path "dist/NOVA_AI_RESTORATION" -DestinationPath "dist_installer/NOVA_AI_RESTORATION_Portable_x64.zip" -CompressionLevel Optimal -Force
+          Get-Item "dist/NOVA_AI_RESTORATION/NOVA_AI_RESTORATION.exe", "dist_installer/NOVA_AI_RESTORATION_Setup_1.0.0.exe", "dist_installer/NOVA_AI_RESTORATION_Portable_x64.zip" | Select-Object FullName, Length
+
+      - name: Upload EXE folder artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA_AI_RESTORATION_Windows_x64
+          path: NOVA_AI_RESTORATION/dist/NOVA_AI_RESTORATION/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload installer and portable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA_AI_RESTORATION_Installer_and_Portable
+          path: |
+            NOVA_AI_RESTORATION/dist_installer/NOVA_AI_RESTORATION_Setup_1.0.0.exe
+            NOVA_AI_RESTORATION/dist_installer/NOVA_AI_RESTORATION_Portable_x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish downloadable GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Set-Location "$env:GITHUB_WORKSPACE/NOVA_AI_RESTORATION"
+          $tag = "nova-build-${{ github.run_number }}"
+          gh release create $tag "dist_installer/NOVA_AI_RESTORATION_Setup_1.0.0.exe" "dist_installer/NOVA_AI_RESTORATION_Portable_x64.zip" --title "NOVA AI RESTORATION Windows Build #${{ github.run_number }}" --notes "GitHub Actions Windows x64 runner でビルド。実行ログとテスト結果はこのリポジトリの Actions を参照してください。"
+          if ($LASTEXITCODE -ne 0) { throw "GitHub Releaseの作成に失敗しました。" }
+
+      - name: Write build summary
+        if: always()
+        shell: pwsh
+        run: |
+          "## NOVA Windows build" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "Repository: a09848281-prog/6" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "Run: $env:GITHUB_SERVER_URL/$env/GITHUB_REPOSITORY/actions/runs/$env/GITHUB_RUN_ID" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
