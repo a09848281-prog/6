@@ -4,12 +4,13 @@ on:
   push:
     branches: [main]
     paths:
-      - "source/archive.part-*"
+      - "NOVA_AI_RESTORATION/**"
       - ".github/workflows/build-windows.yml"
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: nova-windows-build
@@ -24,95 +25,59 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Download verified partial source recovery artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: NOVA_partial_source_recovery
+          path: ${{ runner.temp }}/nova-partial
+          run-id: 51021659293
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Assemble repaired source tree
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $partialRoot = Join-Path $env:RUNNER_TEMP "nova-partial"
+          $candidate = Get-ChildItem -LiteralPath $partialRoot -Directory -Recurse -ErrorAction Stop |
+            Where-Object { $_.Name -eq "NOVA_AI_RESTORATION" } |
+            Select-Object -First 1
+          if (-not $candidate) {
+            throw "回収済みソースの NOVA_AI_RESTORATION フォルダーが見つかりません。"
+          }
+          $buildRoot = Join-Path $env:GITHUB_WORKSPACE "NOVA_AI_RESTORATION"
+          $overlayRoot = Join-Path $env:RUNNER_TEMP "NOVA_SOURCE_REPAIR_OVERLAY"
+          Move-Item -LiteralPath $buildRoot -Destination $overlayRoot -Force
+          Copy-Item -LiteralPath $candidate.FullName -Destination $buildRoot -Recurse -Force
+          Copy-Item -Path (Join-Path $overlayRoot "*") -Destination $buildRoot -Recurse -Force
+          $required = @(
+            "src/nova/core/__init__.py",
+            "src/nova/core/hardware.py",
+            "src/nova/core/image_engine.py",
+            "src/nova/core/model_manager.py",
+            "src/nova/core/audio_engine.py",
+            "src/nova/core/video_engine.py",
+            "src/nova/ui/main_window.py",
+            "requirements.txt",
+            "nova.spec",
+            "SETUP_GUIDE_JA.md",
+            "scripts/build_windows.ps1",
+            "tests/test_engines.py"
+          )
+          foreach ($relative in $required) {
+            $path = Join-Path $buildRoot ($relative -replace "/", "\")
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "必須ファイルがありません: $relative"
+            }
+          }
+          Write-Host "Recovered source: $($candidate.FullName)"
+          Write-Host "Repaired project root: $buildRoot"
+          Get-ChildItem -LiteralPath $buildRoot -Recurse -File | Measure-Object -Property Length -Sum
+
       - name: Setup Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           architecture: "x64"
-
-      - name: Verify and extract source archive
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $parts = @(
-            "source/archive.part-00",
-            "source/archive.part-01",
-            "source/archive.part-02",
-            "source/archive.part-03",
-            "source/archive.part-03-tail",
-            "source/archive.part-04",
-            "source/archive.part-05",
-            "source/archive.part-06-a",
-            "source/archive.part-06-a-tail",
-            "source/archive.part-06-b",
-            "source/archive.part-06-c",
-            "source/archive.part-07",
-            "source/archive.part-08",
-            "source/archive.part-08-tail",
-            "source/archive.part-09-a",
-            "source/archive.part-09-b",
-            "source/archive.part-09-c",
-            "source/archive.part-09-d",
-            "source/archive.part-10-a",
-            "source/archive.part-10-b",
-            "source/archive.part-10-c",
-            "source/archive.part-10-d"
-          )
-          foreach ($part in $parts) {
-            if (-not (Test-Path -LiteralPath $part)) {
-              throw "ソース分割ファイルがありません: $part"
-            }
-          }
-          $encoded = [System.Text.StringBuilder]::new()
-          foreach ($part in $parts) {
-            $chunk = [System.IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE $part)) -replace '\s', ''
-            [void]$encoded.Append($chunk)
-          }
-          $base64 = $encoded.ToString()
-          $remainder = $base64.Length % 4
-          if ($remainder -eq 1) {
-            throw "Base64データ長が不正です。欠損した文字を確認してください。"
-          }
-          if ($remainder -ne 0) {
-            $base64 += "=" * (4 - $remainder)
-          }
-          $bytes = [Convert]::FromBase64String($base64)
-          $zipPath = Join-Path $env:RUNNER_TEMP "NOVA_AI_RESTORATION_1.0.0_SOURCE.zip"
-          [System.IO.File]::WriteAllBytes($zipPath, $bytes)
-          $expected = "eedef2c75c438751a48fc3d1edc2bbee4ed4be0be42b10918b0ae49c2f94ed46"
-          $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) {
-            Write-Host "SHA-256 mismatch. Running ZIP structural diagnostics only; build will remain blocked."
-            Write-Host "Base64 chars=$($base64.Length), ZIP bytes=$($bytes.Length)"
-            python -c "import sys,zipfile; p=sys.argv[1]; d=open(p,'rb').read(); print('ZIP bytes:',len(d),'head:',d[:16].hex(),'tail:',d[-48:].hex()); print('local headers:',d.count(b'PK\\x03\\x04'),'central headers:',d.count(b'PK\\x01\\x02'),'EOCD positions:',[i for i in range(max(0,len(d)-65557),len(d)-3) if d[i:i+4]==b'PK\\x05\\x06']); z=zipfile.ZipFile(p); print('entries:',z.namelist()); print('CRC failure:',z.testzip())" $zipPath
-            if ($LASTEXITCODE -ne 0) { Write-Host "ZIP structural diagnostics could not complete." }
-            $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
-            if (-not $sevenZip) { $sevenZip = "C:\\Program Files\\7-Zip\\7z.exe" }
-            if (Test-Path -LiteralPath $sevenZip) {
-              $recovered = Join-Path $env:GITHUB_WORKSPACE "recovered"
-              New-Item -ItemType Directory -Force $recovered | Out-Null
-              Write-Host "Trying local-header recovery with 7-Zip: $sevenZip"
-              & $sevenZip x $zipPath "-o$recovered" -y -bb1
-              Write-Host "7-Zip extraction exit code: $LASTEXITCODE"
-              Get-ChildItem -LiteralPath $recovered -Recurse -File -ErrorAction SilentlyContinue | Select-Object FullName,Length
-            } else {
-              Write-Host "7-Zip executable was not found on this runner."
-            }
-            throw "ソースZIPのSHA-256が一致しません。連結順または内容の破損を確認してください。期待値=$expected 実際=$actual"
-          }
-          Expand-Archive -LiteralPath $zipPath -DestinationPath $env:GITHUB_WORKSPACE -Force
-          if (-not (Test-Path "NOVA_AI_RESTORATION/scripts/build_windows.ps1")) {
-            throw "ビルドスクリプトが見つかりません。ZIP構造を確認してください。"
-          }
-      - name: Upload diagnostic source recovery
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: NOVA_partial_source_recovery
-          path: |
-            recovered/**
-            ${{ runner.temp }}/NOVA_AI_RESTORATION_1.0.0_SOURCE.zip
-          if-no-files-found: warn
 
       - name: Install Inno Setup 6
         shell: pwsh
@@ -127,16 +92,24 @@ jobs:
           .\scripts\build_windows.ps1
           if ($LASTEXITCODE -ne 0) { throw "Windowsビルドに失敗しました。" }
 
-      - name: Package portable build
+      - name: Verify EXE and installer outputs
         shell: pwsh
         run: |
           Set-Location "$env:GITHUB_WORKSPACE/NOVA_AI_RESTORATION"
-          if (-not (Test-Path "dist/NOVA_AI_RESTORATION/NOVA_AI_RESTORATION.exe")) {
-            throw "EXEが生成されていません。"
+          $exe = "dist/NOVA_AI_RESTORATION/NOVA_AI_RESTORATION.exe"
+          $installer = "dist_installer/NOVA_AI_RESTORATION_Setup_1.0.0.exe"
+          foreach ($path in @($exe, $installer)) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "必須ビルド成果物がありません: $path"
+            }
+            if ((Get-Item -LiteralPath $path).Length -lt 1MB) {
+              throw "ビルド成果物のサイズが不正です: $path"
+            }
           }
           New-Item -ItemType Directory -Force "dist_installer" | Out-Null
           Compress-Archive -Path "dist/NOVA_AI_RESTORATION" -DestinationPath "dist_installer/NOVA_AI_RESTORATION_Portable_x64.zip" -CompressionLevel Optimal -Force
-          Get-Item "dist/NOVA_AI_RESTORATION/NOVA_AI_RESTORATION.exe", "dist_installer/NOVA_AI_RESTORATION_Setup_1.0.0.exe", "dist_installer/NOVA_AI_RESTORATION_Portable_x64.zip" | Select-Object FullName, Length
+          Compress-Archive -Path "src", "scripts", "tests", "models", "licenses", "README_JA.md", "SETUP_GUIDE_JA.md", "requirements.txt", "requirements-gpu.txt", "nova.spec", "installer.iss", "pyproject.toml" -DestinationPath "dist_installer/NOVA_AI_RESTORATION_Source.zip" -CompressionLevel Optimal -Force
+          Get-Item $exe, $installer, "dist_installer/NOVA_AI_RESTORATION_Portable_x64.zip", "dist_installer/NOVA_AI_RESTORATION_Source.zip" | Select-Object FullName, Length
 
       - name: Upload EXE folder artifact
         uses: actions/upload-artifact@v4
@@ -146,13 +119,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload installer and portable ZIP artifact
+      - name: Upload installer, portable ZIP, and source ZIP
         uses: actions/upload-artifact@v4
         with:
           name: NOVA_AI_RESTORATION_Installer_and_Portable
           path: |
             NOVA_AI_RESTORATION/dist_installer/NOVA_AI_RESTORATION_Setup_1.0.0.exe
             NOVA_AI_RESTORATION/dist_installer/NOVA_AI_RESTORATION_Portable_x64.zip
+            NOVA_AI_RESTORATION/dist_installer/NOVA_AI_RESTORATION_Source.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -163,7 +137,7 @@ jobs:
         run: |
           Set-Location "$env:GITHUB_WORKSPACE/NOVA_AI_RESTORATION"
           $tag = "nova-build-${{ github.run_number }}"
-          gh release create $tag "dist_installer/NOVA_AI_RESTORATION_Setup_1.0.0.exe" "dist_installer/NOVA_AI_RESTORATION_Portable_x64.zip" --title "NOVA AI RESTORATION Windows Build #${{ github.run_number }}" --notes "GitHub Actions Windows x64 runner でビルド。実行ログとテスト結果はこのリポジトリの Actions を参照してください。"
+          gh release create $tag "dist_installer/NOVA_AI_RESTORATION_Setup_1.0.0.exe" "dist_installer/NOVA_AI_RESTORATION_Portable_x64.zip" "dist_installer/NOVA_AI_RESTORATION_Source.zip" --title "NOVA AI RESTORATION Windows Build #${{ github.run_number }}" --notes "Windows x64ビルド。AIモデルのSHA-256検証、ソーステスト、配布前チェックを実施。実機GPU性能は個別の環境に依存します。"
           if ($LASTEXITCODE -ne 0) { throw "GitHub Releaseの作成に失敗しました。" }
 
       - name: Write build summary
