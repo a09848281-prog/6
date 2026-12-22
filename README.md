@@ -1,15 +1,36 @@
 # NOVA AI RESTORATION — Windowsビルド
 
-このリポジトリは、NOVA AI RESTORATION 1.0.0 のソースアーカイブを保管し、GitHub Actions の Windows x64 ランナーで Windows 用 EXE とセットアップインストーラーをビルドします。
+このリポジトリは、NOVA AI RESTORATION 1.0.0 のソースZIPから、GitHub Actions の Windows x64 ランナーで EXE とセットアップインストーラーを作成します。
 
-## ビルド方法
-- `main` ブランチへソースまたはビルド設定を push すると自動実行します。
-- Actions タブの **NOVA Windows EXE Build** から手動実行もできます。
-- ビルド成功時は GitHub Releases に `nova-build-<run-number>` を作成し、セットアップ EXE とポータブル版 ZIP を添付します。
-- 同じファイルは Actions の Artifacts にも保存します。
+## ソースZIPの登録
+
+1. [ソースZIPをダウンロード](https://github.com/a09848281-prog/6)する前に、ChatGPTの会話にある添付ファイル `NOVA_AI_RESTORATION_1.0.0_SOURCE.zip` を保存します。
+2. このリポジトリの `source/` フォルダーに、次の名前でアップロードします。
+
+   `source/NOVA_AI_RESTORATION_1.0.0_SOURCE.zip`
+
+3. `main` ブランチへコミットすると、Windowsビルドが自動で始まります。
+
+## ビルド内容
+
+- Windows x64 / Python 3.11
+- ソースZIPの SHA-256 検証
+- Python依存関係のセットアップ
+- AIモデルの取得・ハッシュ検証
+- テストと事前チェック
+- PyInstallerによるアプリEXE作成
+- Inno Setupによるインストーラー作成
+- Actions Artifacts と GitHub Release への成果物アップロード
+
+## 成果物
+
+ビルド成功後、Actionsの実行画面に次のArtifactsが表示されます。
+
+- `NOVA_AI_RESTORATION_Windows_x64`
+- `NOVA_AI_RESTORATION_Installer_and_Portable`
+
+ReleaseにもセットアップEXEとポータブルZIPが添付されます。ビルド成功を確認するまでは、EXE生成済みとは扱いません。
 
 ## 注意
-初回ビルドでは Hugging Face / GitHub からAIモデルを取得し、ソース内の SHA-256 で検証します。モデル配布元の可用性、ライセンス、依存パッケージの配布条件によりビルドが失敗する可能性があります。Windows EXE は Actions の成功を確認するまで生成済みとは扱いません。
 
-## 収録ソース
-`source/NOVA_AI_RESTORATION_1.0.0_SOURCE.zip.b64` は元のソースZIPを Base64 テキストで格納したものです。Workflow が SHA-256 を確認して展開します。
+初回ビルドはモデル配布元へのアクセスと依存パッケージの取得を必要とします。モデル配布元の可用性、ライセンス、依存関係の互換性により失敗する場合があります。モデル重みは元のソースZIPに同梱されておらず、ビルド時にダウンロードして検証します。
