@@ -84,7 +84,7 @@ jobs:
           if ($actual -ne $expected) {
             Write-Host "SHA-256 mismatch. Running ZIP structural diagnostics only; build will remain blocked."
             Write-Host "Base64 chars=$($base64.Length), ZIP bytes=$($bytes.Length)"
-            python -c "import sys,zipfile; p=sys.argv[1]; z=zipfile.ZipFile(p); print('ZIP entries:', len(z.namelist())); print('ZIP files:', z.namelist()); print('CRC failure:', z.testzip())" $zipPath
+            python -c "import sys,zipfile; p=sys.argv[1]; d=open(p,'rb').read(); print('ZIP bytes:',len(d),'head:',d[:16].hex(),'tail:',d[-48:].hex()); print('local headers:',d.count(b'PK\\x03\\x04'),'central headers:',d.count(b'PK\\x01\\x02'),'EOCD positions:',[i for i in range(max(0,len(d)-65557),len(d)-3) if d[i:i+4]==b'PK\\x05\\x06']); z=zipfile.ZipFile(p); print('entries:',z.namelist()); print('CRC failure:',z.testzip())" $zipPath
             if ($LASTEXITCODE -ne 0) { Write-Host "ZIP structural diagnostics could not complete." }
             throw "ソースZIPのSHA-256が一致しません。連結順または内容の破損を確認してください。期待値=$expected 実際=$actual"
           }
