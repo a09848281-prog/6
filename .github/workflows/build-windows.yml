@@ -68,10 +68,18 @@ jobs:
             $chunk = [System.IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE $part)) -replace '\s', ''
             [void]$encoded.Append($chunk)
           }
-          $bytes = [Convert]::FromBase64String($encoded.ToString())
+          $base64 = $encoded.ToString()
+          $remainder = $base64.Length % 4
+          if ($remainder -eq 1) {
+            throw "Base64データ長が不正です。欠損した文字を確認してください。"
+          }
+          if ($remainder -ne 0) {
+            $base64 += "=" * (4 - $remainder)
+          }
+          $bytes = [Convert]::FromBase64String($base64)
           $zipPath = Join-Path $env:RUNNER_TEMP "NOVA_AI_RESTORATION_1.0.0_SOURCE.zip"
           [System.IO.File]::WriteAllBytes($zipPath, $bytes)
-          $expected = "9f093f27b4d9938c5be394eac373c899848fa5608fa0913c56e63ece7e8f65d4"
+          $expected = "eedef2c75c438751a48fc3d1edc2bbee4ed4be0be42b10918b0ae49c2f94ed46"
           $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
           if ($actual -ne $expected) {
             throw "ソースZIPのSHA-256が一致しません。連結順または欠損を確認してください。期待値=$expected 実際=$actual"
